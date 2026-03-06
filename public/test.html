@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Speech Recognition Test</title>
+</head>
+<body>
+  <h1>Microphone Test</h1>
+  <button id="startBtn">Start</button>
+  <button id="stopBtn">Stop</button>
+  <p id="status">Status: Idle</p>
+  <p id="transcript"></p>
+
+  <script>
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition;
+
+    if (!SpeechRecognition) {
+       document.getElementById('status').innerText = 'SpeechRecognition API not supported in this browser.';
+    } else {
+       recognition = new SpeechRecognition();
+       recognition.lang = 'ru-RU';
+       recognition.continuous = true;
+       recognition.interimResults = true;
+
+       recognition.onstart = () => {
+         document.getElementById('status').innerText = 'Status: Recording...Speak now.';
+       };
+
+       recognition.onerror = (e) => {
+         console.error('Error event:', e.error);
+         document.getElementById('status').innerText = 'Status: Error - ' + e.error;
+       };
+       
+       recognition.onend = () => {
+         document.getElementById('status').innerText = 'Status: Ended connection';
+       };
+
+       recognition.onresult = (e) => {
+         console.log('Got result', e);
+         let final = '';
+         for (let i = e.resultIndex; i < e.results.length; ++i) {
+           final += e.results[i][0].transcript;
+         }
+         document.getElementById('transcript').innerText += final + ' ';
+       };
+
+       document.getElementById('startBtn').addEventListener('click', () => {
+          recognition.start();
+       });
+
+       document.getElementById('stopBtn').addEventListener('click', () => {
+          recognition.stop();
+       });
+    }
+  </script>
+</body>
+</html>
