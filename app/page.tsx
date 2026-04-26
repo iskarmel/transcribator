@@ -62,7 +62,10 @@ function summariseText(text: string, lang: Lang): string {
 async function translateText(text: string, targetLanguage: string): Promise<string> {
   const res = await fetch('/api/translate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 
+      'Content-Type': 'application/json',
+      'x-user-id': 'd7637cc8-8d0d-458b-9602-0ca048d21c83' // Specific Demo UUID
+    },
     body: JSON.stringify({ text, targetLanguage }),
   });
 
@@ -105,15 +108,15 @@ const UI = {
     transcript: 'Стенограмма',
     words: (n: number) => `${n} ${n === 1 ? 'слово' : n < 5 ? 'слова' : 'слов'}`,
     placeholder: 'Ваш текст появится здесь…\nМожно также ввести или вставить текст напрямую.',
-    clean: '✨ Очистить',
+    clean: '✨ Фильтровать',
     summarize: '📋 Резюме',
     translate: '🌐 Перевести',
     copy: '📋 Копия',
     share: '💾 Сохранить',
     clear: '🗑️ Очистить',
-    tip: '✨ Очистить убирает слова-паразиты (ну, эм, типа…) и ненормативную лексику.\n📋 Резюме выделяет ключевые предложения и цифры.\n🌐 Перевести переводит текст на выбранный язык.\n💾 Сохранить скачивает текстовый файл (на ПК) или открывает меню отправки (на телефоне).',
+    tip: '✨ Фильтровать убирает слова-паразиты (ну, эм, типа…) и ненормативную лексику.\n📋 Резюме выделяет ключевые предложения и цифры.\n🌐 Перевести переводит текст на выбранный язык.\n💾 Сохранить скачивает текстовый файл (на ПК) или открывает меню отправки (на телефоне).',
     status: { idle: 'Готово', recording: 'Запись', done: 'Готово', processing: 'Обработка…', translating: 'Перевод…' },
-    toast: { nothing: 'Нечего обрабатывать', copied: '📋 Скопировано!', cleaned: '✨ Очищено', summarized: '📋 Резюме готово', translated: '🌐 Переведено', cleared: '🗑️ Очищено', micError: '❌ Ошибка микрофона', noSupport: '❌ Распознавание речи не поддерживается', transError: '❌ Ошибка перевода' },
+    toast: { nothing: 'Нечего обрабатывать', copied: '📋 Скопировано!', cleaned: '✨ Отфильтровано', summarized: '📋 Резюме готово', translated: '🌐 Переведено', cleared: '🗑️ Очищено', micError: '❌ Ошибка микрофона', noSupport: '❌ Распознавание речи не поддерживается', transError: '❌ Ошибка перевода' },
   },
 };
 
@@ -138,8 +141,11 @@ export default function Home() {
   const [toastShow, setToastShow] = useState(false);
   const [timer, setTimer] = useState(0);
 
+  const displayText = transcript + interimText;
+
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const t = UI[lang];
 
@@ -151,13 +157,23 @@ export default function Home() {
 
   useEffect(() => {
     if (status === 'recording') {
-      setTimer(0);
       timerRef.current = setInterval(() => setTimer((s) => s + 1), 1000);
     } else {
       if (timerRef.current) clearInterval(timerRef.current);
     }
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [status]);
+
+  // Auto-scroll transcription area
+  useEffect(() => {
+    if (textareaRef.current) {
+      const el = textareaRef.current;
+      // Use requestAnimationFrame to ensure the DOM has updated before calculating scrollHeight
+      requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      });
+    }
+  }, [displayText]);
 
   const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
@@ -220,7 +236,12 @@ export default function Home() {
 
   const handleRecordBtn = () => {
     if (status === 'recording') stopRecording();
-    else { setTranscript(''); setInterimText(''); startRecording(); }
+    else { 
+      setTranscript(''); 
+      setInterimText(''); 
+      setTimer(0);
+      startRecording(); 
+    }
   };
 
   const toggleLang = () => {
@@ -251,10 +272,17 @@ export default function Home() {
       setTranscript(result);
       setStatus('done');
       showToast(t.toast.translated);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error);
       setStatus('done');
-      showToast(t.toast.transError);
+      const errorMessage = error instanceof Error ? error.message : '';
+      if (errorMessage.includes('402')) {
+        if (confirm(lang === 'ru-RU' ? 'Недостаточно кредитов. Перейти к пополнению?' : 'Insufficient credits. Go to top-up?')) {
+            window.open('https://randoran.com/dashboard', '_blank');
+        }
+      } else {
+        showToast(t.toast.transError);
+      }
     }
   };
 
@@ -293,7 +321,6 @@ export default function Home() {
 
   const handleClear = () => { setTranscript(''); setInterimText(''); setStatus('idle'); showToast(t.toast.cleared); };
 
-  const displayText = transcript + interimText;
   const wordCount = transcript.trim() ? transcript.trim().split(/\s+/).length : 0;
   const statusClass: Record<Status, string> = { idle: 'idle', recording: 'rec', done: 'done', processing: 'loading', translating: 'loading' };
   const isDisabled = !transcript.trim() || status === 'recording' || status === 'processing' || status === 'translating';
@@ -371,6 +398,7 @@ export default function Home() {
           ) : (
             <textarea
               id="transcript-area"
+              ref={textareaRef}
               className="transcript-area"
               value={displayText}
               onChange={(e) => setTranscript(e.target.value)}

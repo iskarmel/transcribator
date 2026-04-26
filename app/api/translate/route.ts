@@ -1,12 +1,19 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import * as dotenv from 'dotenv';
+import { RandoranSDK } from '@/src/lib/sdk/randoran';
 
 dotenv.config();
 
 // Initialize the Gemini API client
-// It will throw an error if GEMINI_API_KEY is not set in the environment
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
+
+// Randoran Monetization SDK
+const randoran = new RandoranSDK(
+    process.env.RANDORAN_BASE_URL || 'https://randoran.com',
+    process.env.INTERNAL_API_SECRET || '',
+    'transcribator'
+);
 
 export async function POST(req: Request) {
     try {
@@ -26,6 +33,26 @@ export async function POST(req: Request) {
             );
         }
 
+        // --- MONETIZATION GATE ---
+        const userId = req.headers.get('x-user-id') || 'demo_user'; // In production, get from Auth
+        try {
+            const status = await randoran.getUserStatus(userId);
+            if (!status.isPro && (status.balance.paid_credits + status.balance.free_credits) <= 0) {
+                return NextResponse.json(
+                    { error: 'Insufficient credits', topUpUrl: randoran.getTopUpUrl() },
+                    { status: 402 }
+                );
+            }
+            // Deduct 1 credit
+            const type = status.balance.free_credits > 0 ? 'free' : 'paid';
+            await randoran.useCredits(userId, 1, type);
+        } catch (e: unknown) {
+            const errorMessage = e instanceof Error ? e.message : 'Unknown error';
+            console.error('Monetization error:', errorMessage);
+            return NextResponse.json({ error: 'Monetization server unreachable' }, { status: 500 });
+        }
+        // -------------------------
+
         // Use a widely available model, gemini-1.5-flash is good for quick translation tasks
         const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
 
@@ -41,10 +68,11 @@ ${text}`;
         const responseText = result.response.text();
 
         return NextResponse.json({ translation: responseText.trim() });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Translation error:', error);
+        const errorMessage = error instanceof Error ? error.message : 'Translation failed';
         return NextResponse.json(
-            { error: 'Translation failed', details: error.message },
+            { error: errorMessage },
             { status: 500 }
         );
     }
